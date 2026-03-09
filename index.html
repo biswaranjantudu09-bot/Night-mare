@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NEON SERPENT</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --cyan: #00f5ff;
+    --magenta: #ff00c8;
+    --yellow: #ffee00;
+    --green: #00ff88;
+    --bg: #020612;
+    --grid: rgba(0, 245, 255, 0.04);
+    --glow-c: 0 0 8px #00f5ff, 0 0 20px #00f5ff55, 0 0 40px #00f5ff22;
+    --glow-m: 0 0 8px #ff00c8, 0 0 20px #ff00c855, 0 0 40px #ff00c822;
+  }
+
+  body {
+    background: var(--bg);
+    font-family: 'Orbitron', monospace;
+    color: var(--cyan);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* Starfield background */
+  #stars {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Scanline overlay */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 3px,
+      rgba(0,0,0,0.12) 3px,
+      rgba(0,0,0,0.12) 4px
+    );
+    pointer-events: none;
+    z-index: 100;
+  }
+
+  #app {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+  }
+
+  /* Header */
+  #header {
+    text-align: center;
+  }
+
+  h1 {
+    font-size: clamp(28px, 5vw, 48px);
+    font-weight: 900;
+    letter-spacing: 0.25em;
+    color: var(--cyan);
+    text-shadow: var(--glow-c);
+    animation: flicker 8s infinite;
+  }
+
+  @keyframes flicker {
+    0%,96%,98%,100% { opacity: 1; }
+    97% { opacity: 0.85; }
+    99% { opacity: 0.92; }
+  }
+
+  .subtitle {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.4em;
+    color: var(--magenta);
+    text-shadow: var(--glow-m);
+    margin-top: 4px;
+  }
+
+  /* Score bar */
+  #scorebar {
+    display: flex;
+    gap: 40px;
+    align-items: center;
+  }
+
+  .stat {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .stat-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.3em;
+    color: rgba(0,245,255,0.5);
+  }
+
+  .stat-value {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--cyan);
+    text-shadow: var(--glow-c);
+    min-width: 60px;
+    text-align: center;
+    transition: transform 0.1s;
+  }
+
+  .stat-value.pop {
+    transform: scale(1.3);
+    color: var(--yellow);
+    text-shadow: 0 0 12px var(--yellow), 0 0 30px #ffee0055;
+  }
+
+  /* Canvas wrapper */
+  #canvas-wrap {
+    position: relative;
+    border: 1px solid rgba(0,245,255,0.2);
+    box-shadow: 0 0 0 1px rgba(0,245,255,0.05),
+                0 0 30px rgba(0,245,255,0.08),
+                inset 0 0 60px rgba(0,0,0,0.6);
+  }
+
+  #canvas-wrap::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    border: 1px solid rgba(0,245,255,0.4);
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  /* Corner decorations */
+  #canvas-wrap::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(to right, rgba(0,245,255,0.08) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(0,245,255,0.08) 1px, transparent 1px);
+    background-size: 30px 30px;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  canvas {
+    display: block;
+    position: relative;
+    z-index: 2;
+  }
+
+  /* Overlay screens */
+  .overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    background: rgba(2,6,18,0.88);
+    backdrop-filter: blur(2px);
+  }
+
+  .overlay.hidden { display: none; }
+
+  .overlay h2 {
+    font-size: clamp(22px, 4vw, 38px);
+    font-weight: 900;
+    letter-spacing: 0.2em;
+    text-shadow: var(--glow-c);
+  }
+
+  .overlay h2.red {
+    color: #ff3355;
+    text-shadow: 0 0 10px #ff3355, 0 0 30px #ff335555;
+  }
+
+  .overlay p {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.25em;
+    color: rgba(0,245,255,0.6);
+    text-align: center;
+  }
+
+  .big-score {
+    font-size: clamp(36px, 6vw, 60px);
+    font-weight: 900;
+    color: var(--yellow);
+    text-shadow: 0 0 15px var(--yellow), 0 0 40px #ffee0055;
+  }
+
+  .btn {
+    font-family: 'Orbitron', monospace;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.3em;
+    color: var(--bg);
+    background: var(--cyan);
+    border: none;
+    padding: 14px 36px;
+    cursor: pointer;
+    clip-path: polygon(8px 0%, 100% 0%, calc(100% - 8px) 100%, 0% 100%);
+    transition: all 0.15s;
+    text-shadow: none;
+    box-shadow: 0 0 20px rgba(0,245,255,0.4);
+  }
+
+  .btn:hover {
+    background: var(--yellow);
+    box-shadow: 0 0 25px rgba(255,238,0,0.6);
+    transform: translateY(-2px);
+  }
+
+  .btn:active { transform: translateY(0); }
+
+  /* Controls hint */
+  #controls {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.25em;
+    color: rgba(0,245,255,0.3);
+    text-align: center;
+  }
+
+  /* Level badge */
+  .level-badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .pip {
+    width: 8px; height: 8px;
+    border: 1px solid var(--cyan);
+    transition: background 0.3s, box-shadow 0.3s;
+  }
+
+  .pip.active {
+    background: var(--cyan);
+    box-shadow: var(--glow-c);
+  }
+
+  /* Combo display */
+  #combo-display {
+    position: absolute;
+    top: 8px; right: 12px;
+    font-size: 11px;
+    font-family: 'Share Tech Mono', monospace;
+    letter-spacing: 0.2em;
+    color: var(--magenta);
+    text-shadow: var(--glow-m);
+    z-index: 5;
+    opacity: 0;
+    transition: opacity 0.3s;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="stars"></canvas>
+
+<div id="app">
+  <div id="header">
+    <h1>NEON SERPENT</h1>
+    <p class="subtitle">▸ ARCADE EDITION ◂</p>
+  </div>
+
+  <div id="scorebar">
+    <div class="stat">
+      <span class="stat-label">SCORE</span>
+      <span class="stat-value" id="score-display">0</span>
+    </div>
+    <div class="stat">
+      <div class="level-badge" id="level-pips"></div>
+      <span class="stat-label" style="margin-top:4px">LEVEL</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">BEST</span>
+      <span class="stat-value" id="best-display">0</span>
+    </div>
+  </div>
+
+  <div id="canvas-wrap">
+    <div id="combo-display"></div>
+    <canvas id="game"></canvas>
+
+    <!-- Start screen -->
+    <div class="overlay" id="start-screen">
+      <h2>NEON SERPENT</h2>
+      <p>NAVIGATE THE GRID<br>CONSUME THE ORBS<br>DON'T HIT THE WALLS</p>
+      <button class="btn" id="start-btn">INITIALIZE</button>
+      <p style="margin-top:8px">↑ ↓ ← → &nbsp;or&nbsp; WASD &nbsp;to move</p>
+    </div>
+
+    <!-- Game over screen -->
+    <div class="overlay hidden" id="gameover-screen">
+      <h2 class="red">SYSTEM FAILURE</h2>
+      <div class="big-score" id="final-score">0</div>
+      <p id="go-msg">SCORE RECORDED</p>
+      <button class="btn" id="restart-btn">REBOOT</button>
+    </div>
+  </div>
+
+  <div id="controls">ARROW KEYS / WASD &nbsp;·&nbsp; PAUSE: P &nbsp;·&nbsp; BOOST: SPACE</div>
+</div>
+
+<script>
+// ─── STARFIELD ───────────────────────────────────────────────────────────────
+(function() {
+  const c = document.getElementById('stars');
+  const ctx = c.getContext('2d');
+  let stars = [];
+
+  function resize() {
+    c.width = window.innerWidth;
+    c.height = window.innerHeight;
+    stars = Array.from({length: 180}, () => ({
+      x: Math.random() * c.width,
+      y: Math.random() * c.height,
+      r: Math.random() * 1.4 + 0.2,
+      a: Math.random(),
+      s: Math.random() * 0.4 + 0.1,
+      da: (Math.random() - 0.5) * 0.005
+    }));
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, c.width, c.height);
+    stars.forEach(s => {
+      s.a += s.da;
+      if (s.a <= 0 || s.a >= 1) s.da *= -1;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(150,220,255,${s.a * 0.8})`;
+      ctx.fill();
+    });
+    requestAnimationFrame(draw);
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+  draw();
+})();
+
+// ─── GAME ────────────────────────────────────────────────────────────────────
+const CELL = 20;
+const COLS = 25;
+const ROWS = 22;
+const W = COLS * CELL;
+const H = ROWS * CELL;
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+canvas.width = W;
+canvas.height = H;
+
+const scoreEl   = document.getElementById('score-display');
+const bestEl    = document.getElementById('best-display');
+const finalEl   = document.getElementById('final-score');
+const goMsg     = document.getElementById('go-msg');
+const startScr  = document.getElementById('start-screen');
+const gameoverScr = document.getElementById('gameover-screen');
+const comboEl   = document.getElementById('combo-display');
+const pipsEl    = document.getElementById('level-pips');
+
+const MAX_LEVEL = 5;
+for (let i = 0; i < MAX_LEVEL; i++) {
+  const pip = document.createElement('div');
+  pip.className = 'pip';
+  pip.id = `pip-${i}`;
+  pipsEl.appendChild(pip);
+}
+
+// ─── State ───────────────────────────────────────────────────────────────────
+let snake, dir, nextDir, food, special, particles, trails;
+let score, best, level, combo, comboTimer;
+let running, paused, boosting;
+let lastTime, accumulator, stepInterval;
+let frameId;
+
+const BASE_INTERVAL = 160;
+const BOOST_MULT    = 0.45;
+const LEVEL_THRESHOLDS = [0, 80, 200, 380, 600];
+
+function levelFromScore(s) {
+  for (let i = MAX_LEVEL - 1; i >= 0; i--)
+    if (s >= LEVEL_THRESHOLDS[i]) return i + 1;
+  return 1;
+}
+
+function speedForLevel(lv) {
+  return BASE_INTERVAL * (1 - (lv - 1) * 0.14);
+}
+
+// ─── Init ────────────────────────────────────────────────────────────────────
+function init() {
+  snake = [
+    {x: 12, y: 11},
+    {x: 11, y: 11},
+    {x: 10, y: 11},
+  ];
+  dir      = {x: 1, y: 0};
+  nextDir  = {x: 1, y: 0};
+  food     = null;
+  special  = null;
+  particles = [];
+  trails   = [];
+  score    = 0;
+  level    = 1;
+  combo    = 0;
+  comboTimer = 0;
+  running  = true;
+  paused   = false;
+  boosting = false;
+  lastTime = null;
+  accumulator = 0;
+
+  best = parseInt(localStorage.getItem('neonSerpentBest') || '0');
+  bestEl.textContent = best;
+  updateScore(0);
+  updatePips(1);
+  spawnFood();
+}
+
+function spawnFood() {
+  let pos;
+  do {
+    pos = {x: Math.floor(Math.random() * COLS), y: Math.floor(Math.random() * ROWS)};
+  } while (snake.some(s => s.x === pos.x && s.y === pos.y));
+  food = {...pos, pulse: 0, type: 'normal'};
+
+  // Spawn special orb randomly
+  if (Math.random() < 0.25 && !special) {
+    let sp;
+    do {
+      sp = {x: Math.floor(Math.random() * COLS), y: Math.floor(Math.random() * ROWS)};
+    } while (snake.some(s => s.x === sp.x && s.y === sp.y) || (sp.x === food.x && sp.y === food.y));
+    special = {...sp, pulse: 0, life: 300};
+  }
+}
+
+function updateScore(delta) {
+  score += delta;
+  scoreEl.textContent = score;
+
+  const newLevel = levelFromScore(score);
+  if (newLevel !== level) {
+    level = newLevel;
+    stepInterval = speedForLevel(level);
+    updatePips(level);
+    spawnLevelParticles();
+  }
+
+  if (score > best) {
+    best = score;
+    bestEl.textContent = best;
+    localStorage.setItem('neonSerpentBest', best);
+  }
+
+  if (delta > 0) {
+    scoreEl.classList.remove('pop');
+    void scoreEl.offsetWidth;
+    scoreEl.classList.add('pop');
+    setTimeout(() => scoreEl.classList.remove('pop'), 200);
+  }
+}
+
+function updatePips(lv) {
+  for (let i = 0; i < MAX_LEVEL; i++) {
+    document.getElementById(`pip-${i}`).classList.toggle('active', i < lv);
+  }
+}
+
+// ─── Particles ───────────────────────────────────────────────────────────────
+function spawnParticles(x, y, count, color, speed = 3) {
+  for (let i = 0; i < count; i++) {
+    const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+    const v     = speed * (0.5 + Math.random());
+    particles.push({
+      x: x * CELL + CELL / 2,
+      y: y * CELL + CELL / 2,
+      vx: Math.cos(angle) * v,
+      vy: Math.sin(angle) * v,
+      life: 1,
+      decay: 0.025 + Math.random() * 0.03,
+      r: 2 + Math.random() * 3,
+      color
+    });
+  }
+}
+
+function spawnLevelParticles() {
+  const colors = ['#00f5ff','#ff00c8','#ffee00','#00ff88'];
+  for (let i = 0; i < 60; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const v = 1 + Math.random() * 4;
+    const cx = Math.random() * W;
+    const cy = Math.random() * H;
+    particles.push({
+      x: cx, y: cy,
+      vx: Math.cos(angle) * v,
+      vy: Math.sin(angle) * v,
+      life: 1,
+      decay: 0.015 + Math.random() * 0.02,
+      r: 2 + Math.random() * 4,
+      color: colors[Math.floor(Math.random() * colors.length)]
+    });
+  }
+}
+
+function addTrail(x, y) {
+  trails.push({x, y, life: 1});
+}
+
+// ─── Game step ───────────────────────────────────────────────────────────────
+function step() {
+  dir = {...nextDir};
+  const head = {x: snake[0].x + dir.x, y: snake[0].y + dir.y};
+
+  // Wall collision
+  if (head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS) {
+    return gameOver();
+  }
+  // Self collision
+  if (snake.some(s => s.x === head.x && s.y === head.y)) {
+    return gameOver();
+  }
+
+  addTrail(snake[snake.length - 1].x, snake[snake.length - 1].y);
+  snake.unshift(head);
+
+  let ate = false;
+
+  // Normal food
+  if (food && head.x === food.x && head.y === food.y) {
+    combo++;
+    comboTimer = 180;
+    const pts = 10 * combo * level;
+    updateScore(pts);
+    spawnParticles(food.x, food.y, 14, '#00f5ff', 4);
+    spawnParticles(food.x, food.y, 6, '#ffffff', 2);
+    if (combo > 1) showCombo(combo, pts);
+    spawnFood();
+    ate = true;
+  }
+
+  // Special food
+  if (special && head.x === special.x && head.y === special.y) {
+    const pts = 50 * level;
+    updateScore(pts);
+    spawnParticles(special.x, special.y, 24, '#ff00c8', 5);
+    spawnParticles(special.x, special.y, 10, '#ffee00', 3);
+    showCombo('★ BONUS', pts);
+    special = null;
+    ate = true;
+  }
+
+  if (!ate) snake.pop();
+
+  // Combo decay
+  if (comboTimer > 0) {
+    comboTimer--;
+  } else if (combo > 0) {
+    combo = 0;
+    comboEl.style.opacity = '0';
+  }
+
+  // Special orb life
+  if (special) {
+    special.life--;
+    if (special.life <= 0) special = null;
+  }
+}
+
+function showCombo(label, pts) {
+  comboEl.textContent = typeof label === 'number'
+    ? `×${label} COMBO  +${pts}`
+    : `${label}  +${pts}`;
+  comboEl.style.opacity = '1';
+  clearTimeout(comboEl._t);
+  comboEl._t = setTimeout(() => { comboEl.style.opacity = '0'; }, 1200);
+}
+
+function gameOver() {
+  running = false;
+  spawnParticles(snake[0].x, snake[0].y, 30, '#ff3355', 5);
+
+  setTimeout(() => {
+    finalEl.textContent = score;
+    goMsg.textContent = score >= best && score > 0
+      ? '✦ NEW RECORD ✦'
+      : 'SCORE RECORDED';
+    gameoverScr.classList.remove('hidden');
+  }, 400);
+}
+
+// ─── Render ──────────────────────────────────────────────────────────────────
+function render(t) {
+  ctx.clearRect(0, 0, W, H);
+
+  // Background
+  ctx.fillStyle = '#020612';
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle grid
+  ctx.strokeStyle = 'rgba(0,245,255,0.04)';
+  ctx.lineWidth = 0.5;
+  for (let x = 0; x <= COLS; x++) {
+    ctx.beginPath(); ctx.moveTo(x * CELL, 0); ctx.lineTo(x * CELL, H); ctx.stroke();
+  }
+  for (let y = 0; y <= ROWS; y++) {
+    ctx.beginPath(); ctx.moveTo(0, y * CELL); ctx.lineTo(W, y * CELL); ctx.stroke();
+  }
+
+  // Trails
+  trails = trails.filter(tr => tr.life > 0.02);
+  trails.forEach(tr => {
+    ctx.globalAlpha = tr.life * 0.35;
+    ctx.fillStyle = '#00f5ff';
+    const s = CELL * tr.life * 0.5;
+    ctx.fillRect(
+      tr.x * CELL + CELL / 2 - s / 2,
+      tr.y * CELL + CELL / 2 - s / 2,
+      s, s
+    );
+    tr.life *= 0.85;
+  });
+  ctx.globalAlpha = 1;
+
+  // Special orb
+  if (special) {
+    special.pulse = (special.pulse || 0) + 0.08;
+    const pulse = Math.sin(special.pulse) * 0.4 + 0.6;
+    const sx = special.x * CELL + CELL / 2;
+    const sy = special.y * CELL + CELL / 2;
+    const urgency = special.life / 300;
+
+    // Shrink ring as it expires
+    const outerR = CELL * 0.7 * urgency;
+
+    const grd = ctx.createRadialGradient(sx, sy, 0, sx, sy, outerR + 4);
+    grd.addColorStop(0, '#ffffff');
+    grd.addColorStop(0.4, '#ff00c8');
+    grd.addColorStop(1, 'transparent');
+    ctx.save();
+    ctx.shadowBlur = 20 * pulse;
+    ctx.shadowColor = '#ff00c8';
+    ctx.fillStyle = grd;
+    ctx.beginPath();
+    ctx.arc(sx, sy, outerR * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Star shape
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(special.pulse * 0.5);
+    ctx.fillStyle = '#ffee00';
+    ctx.shadowBlur = 15;
+    ctx.shadowColor = '#ffee00';
+    drawStar(ctx, 0, 0, 5, CELL * 0.28, CELL * 0.14);
+    ctx.restore();
+  }
+
+  // Normal food
+  if (food) {
+    food.pulse = (food.pulse || 0) + 0.07;
+    const p = Math.sin(food.pulse) * 0.3 + 0.7;
+    const fx = food.x * CELL + CELL / 2;
+    const fy = food.y * CELL + CELL / 2;
+    const r  = CELL * 0.35 * p;
+
+    const grd = ctx.createRadialGradient(fx, fy, 0, fx, fy, r + 6);
+    grd.addColorStop(0, '#ffffff');
+    grd.addColorStop(0.35, '#00ff88');
+    grd.addColorStop(1, 'transparent');
+
+    ctx.save();
+    ctx.shadowBlur = 18 * p;
+    ctx.shadowColor = '#00ff88';
+    ctx.fillStyle = grd;
+    ctx.beginPath();
+    ctx.arc(fx, fy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Orbiting dot
+    const orbitAngle = food.pulse * 1.5;
+    const orbitR = CELL * 0.45;
+    ctx.save();
+    ctx.shadowBlur = 8;
+    ctx.shadowColor = '#00ff88';
+    ctx.fillStyle = '#00ff88';
+    ctx.globalAlpha = 0.7;
+    ctx.beginPath();
+    ctx.arc(
+      fx + Math.cos(orbitAngle) * orbitR,
+      fy + Math.sin(orbitAngle) * orbitR,
+      2, 0, Math.PI * 2
+    );
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Snake body
+  snake.forEach((seg, i) => {
+    const isHead = i === 0;
+    const ratio  = 1 - i / snake.length;
+    const cx2    = seg.x * CELL + CELL / 2;
+    const cy2    = seg.y * CELL + CELL / 2;
+    const size   = isHead ? CELL * 0.88 : CELL * (0.62 + ratio * 0.24);
+
+    ctx.save();
+
+    if (isHead) {
+      ctx.shadowBlur = boosting ? 28 : 18;
+      ctx.shadowColor = boosting ? '#ffee00' : '#00f5ff';
+      const g = ctx.createLinearGradient(
+        cx2 - size / 2, cy2 - size / 2,
+        cx2 + size / 2, cy2 + size / 2
+      );
+      g.addColorStop(0, boosting ? '#ffee00' : '#00f5ff');
+      g.addColorStop(1, boosting ? '#ff8800' : '#00aacc');
+      ctx.fillStyle = g;
+    } else {
+      const alpha = 0.4 + ratio * 0.6;
+      ctx.globalAlpha = alpha;
+      ctx.shadowBlur = 8 * ratio;
+      ctx.shadowColor = '#00f5ff';
+      // Gradient along body from cyan to magenta
+      const hue = ratio < 0.5
+        ? `rgba(0,245,255,1)`
+        : `rgba(${Math.round(ratio * 255)},0,${Math.round((1-ratio)*200)},1)`;
+      ctx.fillStyle = hue;
+    }
+
+    const r = size / 2;
+    roundRect(ctx, cx2 - r, cy2 - r, size, size, isHead ? 5 : 3);
+    ctx.fill();
+
+    // Head eyes
+    if (isHead) {
+      ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#020612';
+      const eyeOffset = 4;
+      const eyePerp = {x: -dir.y, y: dir.x};
+      const eyeDist = 3;
+
+      [-1, 1].forEach(side => {
+        const ex = cx2 + dir.x * eyeOffset + eyePerp.x * eyeDist * side;
+        const ey = cy2 + dir.y * eyeOffset + eyePerp.y * eyeDist * side;
+        ctx.beginPath();
+        ctx.arc(ex, ey, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        // Eye glow
+        ctx.fillStyle = boosting ? '#ffee00' : '#00ffff';
+        ctx.shadowBlur = 4;
+        ctx.shadowColor = ctx.fillStyle;
+        ctx.beginPath();
+        ctx.arc(ex + dir.x * 0.5, ey + dir.y * 0.5, 1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#020612';
+        ctx.shadowBlur = 0;
+      });
+    }
+
+  
